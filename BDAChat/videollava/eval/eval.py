@@ -83,7 +83,7 @@ def eval(
         "olbda_qa",
     ]
 
-    elif dataset_name in detection_datasets:
+    if dataset_name in detection_datasets:
         eval_metrics_fn = detection_metrics
     else:
         raise ValueError(f"Unsupported dataset: {dataset_name}")
