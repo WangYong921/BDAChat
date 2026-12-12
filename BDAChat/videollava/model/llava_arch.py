@@ -364,7 +364,7 @@ class LlavaMetaForCausalLM(ABC):
                 adapter_weights = torch.load(model_args.pretrain_mm_mlp_adapter, map_location='cpu')
                 embed_weights = adapter_weights.get('model.embed_tokens.weight', None)
                 if embed_weights is not None:
-                    assert num_new_tokens == 2, 
+                    assert num_new_tokens == 2
                     if input_embeds.shape == embed_weights.shape:
                         input_embeds[-num_new_tokens:] = embed_weights[-num_new_tokens:]
                     elif embed_weights.shape[0] == num_new_tokens:

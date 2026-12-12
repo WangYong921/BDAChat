@@ -1,27 +1,30 @@
-#!/bin/bash
-
-HF_DATASETS_OFFLINE=0 TRANSFORMERS_OFFLINE=0 deepspeed videollava/train/train.py \
+#!/usr/bin/env bash
+set -euo pipefail
+app="$(cd "$(dirname "$0")/.." && pwd)"
+export PYTHONPATH="$app${PYTHONPATH:+:$PYTHONPATH}"
+: "${MODEL_BASE:?set MODEL_BASE}" "${TRAIN_JSON:?set TRAIN_JSON}" "${PROJECTOR:?set PROJECTOR}" "${TRAIN_ROOT:?set TRAIN_ROOT}" "${OUTPUT_DIR:?set OUTPUT_DIR}"
+deepspeed "$app/videollava/train/train.py" \
     --bits 8 \
     --lora_enable True \
     --lora_r 128 \
     --lora_alpha 256 \
     --mm_projector_lr 2e-5 \
-    --deepspeed ./scripts/zero3_offload.json \
-    --model_name_or_path /path/to/Video-LLaVA-7B \
+    --deepspeed "$app/scripts/zero3_offload.json" \
+    --model_name_or_path "$MODEL_BASE" \
     --version v1 \
-    --data_path /path/to/train_olbda.json \
+    --data_path "$TRAIN_JSON" --image_folder "$TRAIN_ROOT" \
     --image_tower LanguageBind/LanguageBind_Image \
     --freeze_backbone True \
     --freeze_mm_mlp_adapter False \
     --mm_projector_type mlp2x_gelu \
-    --pretrain_mm_mlp_adapter /path/to/mm_projector.bin \
+    --pretrain_mm_mlp_adapter "$PROJECTOR" \
     --mm_vision_select_layer -2 \
     --mm_use_im_start_end False \
     --mm_use_im_patch_token False \
     --image_aspect_ratio pad \
     --group_by_modality_length True \
     --bf16 True \
-    --output_dir /path/to/outputdir/video-llava-7b-8bit-lora-experiment-name \
+    --output_dir "$OUTPUT_DIR" \
     --num_train_epochs 1 \
     --per_device_train_batch_size 8 \
     --per_device_eval_batch_size 1 \

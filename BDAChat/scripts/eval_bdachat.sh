@@ -1,21 +1,15 @@
-#!/bin/bash
-
+#!/usr/bin/env bash
+set -euo pipefail
+app="$(cd "$(dirname "$0")/.." && pwd)"
+export PYTHONPATH="$app${PYTHONPATH:+:$PYTHONPATH}"
+if [ "$#" -lt 3 ]; then
+  echo "Usage: bash eval_bdachat.sh olbda_qa MODEL_PATH EVAL_DIR [eval.py options]" >&2
+  exit 2
+fi
 dataset=$1
-model_path=$2
-
-local_data_dir=$3
-export HF_HUB_OFFLINE=1
-export CUDA_VISIBLE_DEVICES=0
-
-# Start building the command
-cmd="python videollava/eval/eval.py \
-    --dataset $dataset \
-    --model_path $model_path \
-    --local_data_dir $local_data_dir \
-    --load_8bit \
-    --prompt_strategy interleave \
-    --chronological_prefix 
-"
-
-
-eval $cmd
+model=$2
+root=$3
+shift 3
+python "$app/videollava/eval/eval.py" --dataset_name "$dataset" \
+    --model_path "$model" --local_data_dir "$root" --load_8bit \
+    --prompt_strategy interleave --chronological_prefix "$@"

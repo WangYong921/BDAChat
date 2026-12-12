@@ -739,7 +739,7 @@ class LazySupervisedDataset(Dataset):
                 image_processor = self.data_args.image_processor
                 image_file = image_file if isinstance(image_file, list) else [image_file]
                 image_file, _ = order_pick_k(image_file, MAX_IMAGE_LENGTH)
-                image = [Image.open(file).convert('RGB') for file in image_file]
+                image = [Image.open(os.path.join(self.data_args.image_folder or "", file)).convert('RGB') for file in image_file]
                 if self.data_args.image_aspect_ratio == 'pad':
                     image = [expand2square(i, tuple(int(x * 255) for x in image_processor.image_mean)) for i in image]
                     image = [image_processor.preprocess(i, return_tensors='pt')['pixel_values'][0] for i in image]
@@ -772,7 +772,7 @@ class LazySupervisedDataset(Dataset):
                             zip(image_files, timestamps),
                             key=lambda t: datetime.strptime(t[1], "%Y-%m-%d")
                         ))
-                    image = [Image.open(file).convert('RGB') for file in image_files]
+                    image = [Image.open(os.path.join(self.data_args.image_folder or "", file)).convert('RGB') for file in image_files]
                     image_processor = self.data_args.image_processor
                     if self.data_args.image_aspect_ratio == 'pad':
                         image = [expand2square(i, tuple(int(x * 255) for x in image_processor.image_mean)) for i in image]
@@ -796,7 +796,7 @@ class LazySupervisedDataset(Dataset):
 
                 image_file = image_file if isinstance(image_file, list) else [image_file]
                 image_file = order_pick_k(image_file, MAX_IMAGE_LENGTH)
-                mage = [Image.open(file).convert('RGB') for file in image_file]
+                image = [Image.open(os.path.join(self.data_args.image_folder or "", file)).convert('RGB') for file in image_file]
                 if self.data_args.image_aspect_ratio == 'pad':
                     image = [expand2square(i, tuple(int(x * 255) for x in image_processor.image_mean)) for i in image]
                     image = [image_processor.preprocess(i, return_tensors='pt')['pixel_values'][0] for i in image]
@@ -821,7 +821,7 @@ class LazySupervisedDataset(Dataset):
                                 zip(image_files, metadata),
                                 key=lambda t: datetime.strptime(t[1]["timestamp"], "%Y-%m-%d")
                             ))
-                    video = [Image.open(file).convert('RGB') for file in image_files]
+                    video = [Image.open(os.path.join(self.data_args.image_folder or "", file)).convert('RGB') for file in image_files]
                     if self.data_args.image_aspect_ratio == 'pad':
                         video = [expand2square(i, tuple(int(x * 255) for x in image_processor.image_mean)) for i in video]
                         video = [image_processor.preprocess(i, return_tensors='pt')['pixel_values'][0] for i in video]
@@ -860,8 +860,7 @@ class LazySupervisedDataset(Dataset):
 
             return data_dict
         except Exception as e:
-            print(f'Error with {e}')
-            return self.__getitem__(random.randint(0, self.__len__() - 1))
+            raise RuntimeError(f"Failed to load training example {i}") from e
 
 
 

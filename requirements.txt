@@ -1,0 +1,2 @@
+# Full VLM environment, install from the repository root on Linux.
+-e .

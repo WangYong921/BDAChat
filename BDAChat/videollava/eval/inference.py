@@ -58,7 +58,7 @@ def run_inference_single(
         output_ids = model.generate(
             input_ids=input_ids,
             images=tensor,
-            do_sample=True,
+            do_sample=temperature > 0,
             temperature=temperature,
             max_new_tokens=max_new_tokens,
             use_cache=True,
@@ -105,13 +105,13 @@ def run_inference(
         )
         output = {
             'response': response,
-            'ground_truth': example["conversations"][1]['value'],
+            'ground_truth': (example["conversations"][1]["value"] if len(example["conversations"]) > 1 else None),
             'task': example['task'],
             'id': example['id'],
-            'disaster': example['disaster'],
+            'disaster': example.get('disaster'),
         }
         input_bboxes = extract_bboxes(example["conversations"][0]['value'])
-        output_bboxes = extract_bboxes(example["conversations"][1]['value'])
+        output_bboxes = extract_bboxes(output["ground_truth"] or "")
         if len(input_bboxes) > 0:
             output['input_bboxes'] = input_bboxes
         if len(output_bboxes) > 0:
