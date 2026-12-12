@@ -23,6 +23,8 @@ The proposed framework consists of three main stages:
 
 ![Framework](assets/framework_diagram.jpg)
 
+[Run the verified tools](#tested-workflows) · [Original paper version](https://github.com/WangYong921/BDAChat/tree/v1.0-paper)
+
 ## 💾 Model Weights & Dataset Access
 
 We provide the **OLBDA** dataset and pre-trained weights for both **Modified SAM** and **BDAChat** via Baidu Netdisk.
@@ -38,134 +40,76 @@ We provide the **OLBDA** dataset and pre-trained weights for both **Modified SAM
 | **Modified SAM** | Multi-LoRA fine-tuned SAM for high-precision segmentation | [Baidu Netdisk](https://pan.baidu.com/s/1Y795X0yZsI2mMzLneFQq5A?pwd=7qk7) (Code: `7qk7`) |
 | **BDAChat-7B** | Fine-tuned Video-LLaVA for object-level damage assessment | [Baidu Netdisk](https://pan.baidu.com/s/1m1lHnq1a6hlqPYPBPuuMFg?pwd=qedm) (Code: `qedm`) |
 
-## 🛠️ Requirements and Installation
+## Tested workflows
 
-1.  **Clone the repository:**
-    ```bash
-    git clone https://github.com/WangYong921/BDAChat.git
-    cd BDAChat
-    ```
+[Paper snapshot](https://github.com/WangYong921/BDAChat/tree/v1.0-paper) · [Full pipeline under review](https://github.com/WangYong921/BDAChat/pull/4)
 
-2.  **Create a conda environment:**
-    ```bash
-    conda create -n bdachat python=3.9 -y
-    conda activate bdachat
-    ```
+This update covers paired image tiling, Modified SAM training and prediction, and offline checks of archived results. Run the commands from the repository root. The full 7B pipeline and case mapping are still under review. The [historical commands](https://github.com/WangYong921/BDAChat/blob/v1.0-paper/README.md) describe the original setup. Keep data and checkpoints outside the repository.
 
-3.  **Install dependencies:**
-    ```bash
-    pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
-    pip install opencv-python numpy pandas pillow
-    
-    # Install specific requirements
-    pip install -r requirements.txt
-    ```
-## 🚀 Pipeline Usage
+### 1. Check the offline tools
 
-The repository is structured to support the full pipeline from raw satellite imagery to fine-grained damage maps.
-
----
-
-### 1. Data Preprocessing
-Split large satellite orthophotos into manageable blocks for processing using the generation script.
+Create a clean Python 3.10 environment and run
 
 ```bash
-python blocks_genegation.py
+python -m pip install -r requirements-cpu.txt
+python tests/test_offline.py
 ```
-*   **Input:** Large post-disaster image (e.g., `hcpost.jpg`).
-*   **Output:** Tiled images (e.g., `block_1_post_disaster.png`).
 
-### 2. Segmentation (Stage 1): Modified SAM Extraction
-Use the Modified SAM to generate high-fidelity building masks and road networks.
-**Note:** Please download the Modified SAM weights and place them in `Modified_SAM/trained_weight/`.
+The tests use synthetic images and predictions. They check edge tiles, input pairing, scoring denominators, missing references and the Table 2 summary row.
 
-#### 2.1 Road Extraction
-```bash
-# Train Road 
-python Modified_SAM/train_sam_adapter_road.py --name 'b_adapter_sam_multi_lora'
-
-# Test Road 
-python Modified_SAM/test_road.py --name 'b_adapter_sam_multi_lora'
-```
-#### 2.1 Building Extraction
-```bash
-# Train Building
-python Modified_SAM/train_sam_adapter_build.py --name 'b_adapter_sam_multi_lora'
-
-# Test Building
-python Modified_SAM/test_build.py --name 'b_adapter_sam_multi_lora'
-```
-### 3. Spatial Grouping & Temporal Sorting (Stage 2)
-Extract and pair building instances from pre- and post-disaster images based on segmentation masks.
-```bash
-python sgts.py
-```
-### 4. BDAChat Training & Inference (Stage 3)
-
-#### Preparation
-1.  **Projector Weights:** Download `mm_projector.bin` from the [Video-LLaVA-Pretrain-7B model](https://huggingface.co/LanguageBind/Video-LLaVA-Pretrain-7B/tree/main) on Hugging Face.
-2.  **Configure Paths:** Edit the training scripts to point to data (**OLBDA**) and checkpoints.
-
-#### Training BDAChat
-To fine-tune the model on the OLBDA dataset:
-```bash
-sh BDAChat/scripts/train_bdachat.sh
-```
-**Note:** Set --pretrain_mm_mlp_adapter to the path of the `mm_projector.bin` file you downloaded.
-**Output:** Checkpoints will be saved to the directory specified in --output_dir.
-
-#### Merging LoRA Weights
-After training, merge the LoRA weights with the base model for inference:
-```bash
-python BDAChat/scripts/merge_lora_weights.py \
-    --model-path /path/to/output/video-llava-7b-8bit-lora-experiment\
-    --model-base /path/to/Video-LLaVA-7B \
-    --save-model-path /path/to/checkpoints/bdachat-7B
-```
-#### Evaluation
-To validate BDAChat on the test set or new data:
-```bash
-sh BDAChat/scripts/eval_bdachat.sh olbda_qa \
-    /path/to/checkpoints/BDAChat-7B \
-    /path/to/data/eval
-```
-**Output:** A JSON file (e.g., bdachat-7B_...json) containing textual responses and classifications.
-
-### 5. Visualization & Mapping
-
-Generate interpretable maps for decision support using the textual JSON outputs from Stage 3.
-
-#### 5.1 Fine-Grained Damage Map
-Projects the VLM classification results back onto the satellite image to visualize damage levels.
-*   **Legend:** 🟢 No Damage, 🟡 Minor, 🟠 Major, 🔴 Destroyed.
+### 2. Tile aligned pre-event and post-event images
 
 ```bash
-python fine-grained_damagemap.py
+python blocks_generation.py --pre pre.jpg --post post.jpg --size 1024 --out outputs/tiles
 ```
-#### 5.2 Damage-Aware Heatmap:
-Generates a density heatmap of damaged areas to assess disaster impact intensity.
+
+Use a new or empty destination. Register the images geographically before running this step. The script checks their dimensions, retains smaller edge tiles and records each bounding box in `tiles.json`. Block numbers run down each column before moving to the next one.
+
+### 3. Run Modified SAM
+
+Use a separate Python 3.10 environment. The SAM requirements specify the tested PyTorch and torchvision versions. Use matching wheels for your device.
+
 ```bash
-python damage-aware_heatmap.py
+python -m pip install -r requirements-sam.txt
+python Modified_SAM/test_build.py --weights /models/building/b_adapter_sam_multi_lora32_sp24_60.th \
+  --val_img_dir outputs/tiles --viz_dir outputs/buildings
+python Modified_SAM/test_road.py --weights /models/road/b_adapter_sam_multi_lora32_60.th \
+  --val_img_dir outputs/tiles --viz_dir outputs/roads
 ```
+
+Replace the example paths with your full trained state dictionaries. The loader checks all parameter keys and derives the input size from the checkpoint. The tested building and road Multi-LoRA models use 1024 and 768 pixels respectively. Predictions are resized to the original tile dimensions. Building inference reads pre-event tiles. Road inference reads post-event tiles or DeepGlobe `*_sat.jpg` images. Add `--val_gt_dir` for optional mask scores. Use separate output folders for each run. One historical road Adapter checkpoint has a different decoder and remains unsupported.
+
+For training, supply the original SAM ViT-B initialization and the intended training split. Building data require matching `images/*_pre_disaster.png` and `masks/*_pre_disaster.png` files. For roads, put `*_sat.jpg` and `*_mask.png` pairs or matching JPG and PNG stems in one folder.
+
+```bash
+python Modified_SAM/train_sam_adapter_build.py --name b_adapter_sam_multi_lora32_sp24 \
+  --data_dir /data/building --SAM_pretrained_path /models/sam_vit_b_01ec64.pth
+python Modified_SAM/train_sam_adapter_road.py --name b_adapter_sam_multi_lora \
+  --data_dir /data/road --SAM_pretrained_path /models/sam_vit_b_01ec64.pth
+```
+
+The current decoders return sigmoid probabilities. The default objective combines binary cross-entropy on those probabilities with Dice loss. The optional `--legacy_logits` switch reproduces an archived loss implementation that passed the same outputs to BCEWithLogitsLoss. The loss used for the published checkpoints is unconfirmed. Both Multi-LoRA training entry points completed a synthetic CPU batch and saved checkpoints. Full training was not repeated.
+
+### 4. Check archived results
+
+These commands use Python's standard library. The paper-specific scripts require the original archive layouts. The repository does not include raw predictions or expert annotations.
+
+```bash
+python analysis/check_table2.py /data/original_segmentation_csv
+python BDAChat/videollava/eval/olbda_metrics.py predictions.json
+python BDAChat/videollava/eval/compare_archives.py /data/original_outputs --out comparison.json
+```
+
+- The Table 2 script reads the original grouped CSV columns, checks the final summary row and excludes it from the mean.
+- The standalone scorer expects a JSON list with `task`, `response` and `ground_truth` for each labeled record. It groups `question_answering` and `damage_classification` together and scores `disaster_recognition` separately. A missing reference in a labeled task is an error. Case queries and free-form reasoning are counted separately.
+- The five-model comparison checks the original filenames, row count and reference order. It reports both the historical keyword score and a score that counts unmatched responses as errors across all 6,000 damage questions. Check the excluded counts when comparing models.
+
 ## 📸 Case Studies
 *   **Lahaina Wildfire, Hawaii**
 ![alt text](assets/Case1.jpg)
 *   **Hurricane Ian, Florida**
 ![alt text](assets/Case2.jpg)
 
-## 📂 File Structure
-```text
-BDAChat/
-├── BDAChat/                   # Code for the VLM (Stage 3)
-├── Modified_SAM/              # Code for Segmentation (Stage 1)
-├── assets/                    
-├── blocks_genegation.py       # Image tiling script
-├── sgts.py                    # Spatial grouping and temporal sorting (Stage 2)
-├── fine-grained_damagemap.py  # Visualization: Fine-grained_damagemap
-├── damage-aware_heatmap.py    # Visualization: Damage-aware_heatmap
-├── LICENSE
-└── README.md
-```
 ## 👍 Acknowledgement
 
 This work heavily relies on the contributions of the following excellent open-source projects and datasets:
@@ -185,9 +129,11 @@ If you find our work useful in your research, please consider citing: Wang, Y., 
   title={Integrating segmentation and vision-language model for automated and interpretable building damage assessment from satellite imagery},
   author={Wang, Yong and Cui, Jiawei and Zhai, Changhai and Tao, Xigui and Li, Yuhao},
   journal={Advanced Engineering Informatics},
+  volume={71},
+  pages={104320},
+  doi={10.1016/j.aei.2026.104320},
   year={2026}
 }
 ```
 ## 📜 License
-This project is released under the MIT License.
-
+See the [project license](LICENSE) and [upstream notices](notices). Data and model weights have separate terms.
