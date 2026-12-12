@@ -83,34 +83,7 @@ def get_classes(dataset, task):
 
 
 def detection_metrics(outputs, dataset_name, ignore_casing=True, ignore_punctuation=True):
-
-    task2outputs = defaultdict(list)
-    for output in outputs:
-        task = output['task']
-        task2outputs[task].append(output)
-
-    detection_metrics = {}
-
-    for task in task2outputs:
-        if 'OLBDA' in dataset_name:
-            if task == 'damage_classification':
-                assert dataset_name == 'olbda_qa'
-                detection_metrics[f"{task}_accuracy"] = classification_metrics(
-                    task2outputs[task],
-                    ignore_casing=ignore_casing,
-                    ignore_punctuation=ignore_punctuation,
-                    keywords=[ "no damage", "minor damage", "major damage", "destroyed"],
-                )[f"{task}_accuracy"]
-
-            elif task == 'complex_reasoning':
-                assert dataset_name == 'olbda_qa'
-                detection_metrics[f"{task}_accuracy"] = classification_metrics(
-                    task2outputs[task],
-                    ignore_casing=ignore_casing,
-                    ignore_punctuation=ignore_punctuation,
-                    keywords=[ "no damage", "minor damage", "major damage", "destroyed"],
-                )[f"{task}_accuracy"]
-            else:
-                raise ValueError(f"Unsupported task {task} for dataset {dataset_ame}")
-
-    return detection_metrics
+    from .olbda_metrics import by_task
+    if dataset_name.lower() != "olbda_qa":
+        raise ValueError(f"Unsupported dataset {dataset_name}")
+    return by_task(outputs)

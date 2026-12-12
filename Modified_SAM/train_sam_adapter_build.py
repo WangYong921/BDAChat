@@ -13,18 +13,16 @@ from networks.sam_lora96_96 import build_sam_vit_b_adapter_linknet_lora96_96
 from networks.sam_multi_lora import build_sam_vit_b_adapter_linknet_multi_lora
 
 from utils.loss import dice_bce_loss
-from utils.data import SP2Build_ImageFolder, Ada_Hist
+from utils.data import SP2Build_ImageFolder
 from functools import reduce
-#import ever as er
-import cv2
 import copy
 from tqdm import tqdm
 import datetime
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--data_dir', type=str, default='/mnt/3.8-2/xView2_baseline/train_images_labels_targets/xBD/guatemala-volcano/',
+parser.add_argument('--data_dir', type=str, required=True,
                     help='path of the training dataset')
-parser.add_argument('--name', type=str, default='dist_b_adapter',
+parser.add_argument('--name', type=str, default='b_adapter_sam_multi_lora32_sp24', choices=['b_adapter_sam_sp24', 'b_adapter_sam_lora96_96_sp24', 'b_adapter_sam_multi_lora32_sp24'],
                     help='the name of model')
 parser.add_argument('--SAM_pretrained_path', type=str, default='./sam_vit_b_01ec64.pth',
                     help='path of SAM_pretrained_weight')
@@ -34,16 +32,10 @@ parser.add_argument('--weight_dir', type=str, default='./record_bd/weight/',
                     help='Path to save weight path')
 parser.add_argument('--viz_dir', type=str, default='./record_bd/viz/',
                     help='Path to save weight path')
-parser.add_argument('--val_img_dir', type=str, default='/mnt/3.8-2/xView2_baseline/train_images_labels_targets/xBD/guatemala-volcano/images/',
-                    help='Path to ')
-parser.add_argument('--val_gt_dir', type=str, default='/mnt/3.8-2/xView2_baseline/train_images_labels_targets/xBD/guatemala-volcano/masks/',
-                    help='Path to ')
 parser.add_argument('--image_size', type=int, default=1024, help='image crop size')
 parser.add_argument('--batch_size', type=int, default=4, help='batch_size per gpu')
 parser.add_argument('--seed', type=int, default=2333, help='random seed')
 parser.add_argument('--base_lr', type=float, default=1e-3, help='initial learning rate')
-parser.add_argument('--only_eval', action='store_true', help='')
-parser.add_argument('--weight_path', type=str, default=None)
 parser.add_argument('--epochs', default=150, type=int,
                     help='number of training epochs')
 parser.add_argument('--use_rd_branch', type=bool, default=False, help='whether to use road detail branch')# distributed training parameters
@@ -60,71 +52,8 @@ parser.add_argument('--pin_mem', action='store_true',
 parser.add_argument('--no_pin_mem', action='store_false', dest='pin_mem')
 parser.set_defaults(pin_mem=True)
 
+parser.add_argument("--legacy_logits", action="store_true", help="Use the archived server loss on sigmoid outputs")
 args = parser.parse_args()
-
-def evaluate(img_dir, gt_dir, viz_dir, model, encoder_global_attn_indexes, img_size=1024):
-    val = os.listdir(img_dir)
-    model = copy.deepcopy(model)
-    model.eval()
-
-    if 'sam' in viz_dir:
-        model.enc = resize_model_pos_embed(model.module.enc,
-                                           img_size=img_size,
-                                           encoder_global_attn_indexes=encoder_global_attn_indexes)
-
-    os.makedirs(viz_dir, exist_ok=True)
-
-    #pm = er.metric.PixelMetric(2, logdir=None, class_names=['bg', 'building'])
-    for i, name in tqdm(enumerate(val), total=len(val), desc='Evaluation'):
-        img = cv2.imread(img_dir + name)
-        if 'paris' or 'khart' in viz_dir:
-            img = Ada_Hist(img)
-
-        m = img.shape[0]
-        n = img.shape[1]
-
-        if 'paris' or 'khart' in viz_dir:
-            #tem = np.zeros(shape=(672, 672, 3))
-            if img.shape[0] > 672 or img.shape[1] > 672:
-                img = cv2.resize(img, (672, 672), interpolation=cv2.INTER_AREA)
-                m, n = 672, 672
-
-            tem = np.zeros((672, 672, 3), dtype=img.dtype)
-            tem[:m, :n, :] = img
-
-        if 'whu' in viz_dir:
-            tem = np.zeros(shape=(512, 512, 3))
-
-        tem[:m, :n, :] = img
-        img_in = tem.transpose(2, 0, 1)
-        img_in = torch.from_numpy(np.array(img_in, np.float32) / 255.0 * 3.2 - 1.6)
-        img_in = img_in.unsqueeze(0)
-
-        with torch.no_grad():
-            road_output = model(img_in.to(args.device)).squeeze().cpu().numpy()
-
-        mask = road_output[:m, :n]
-        mask[mask > 0.5] = 1
-        mask[mask <= 0.5] = 0
-
-        # visualization
-        vis_mask = 255 * mask
-        _mask = np.concatenate([vis_mask[:, :, None], vis_mask[:, :, None], vis_mask[:, :, None]], axis=2)
-
-        cv2.imwrite(viz_dir + '/' + name[:-4] + '.png', _mask.astype(np.uint8))
-
-        if 'paris' or 'khart' in viz_dir:
-            gt = cv2.imread(os.path.join(gt_dir, name.replace('RGB-PanSharpen', 'Mask')))
-
-        if 'whu' in viz_dir:
-            print()
-            gt = cv2.imread(os.path.join(gt_dir, name.replace('jpg', 'png')))
-
-        #gt = np.where(gt == 255, np.ones_like(gt), np.zeros_like(gt))[:, :, 0]
-        #pm.forward(gt, mask)
-
-    #tb = pm.summary_all()
-    #return tb
 
 def setup_seed(seed):
     torch.manual_seed(seed)
@@ -137,7 +66,7 @@ def save(model, path):
     torch.save(model.state_dict(), path)
 
 def load(model, path):
-    model.load_state_dict(torch.load(path))
+    model.load_state_dict(torch.load(path, map_location='cpu', weights_only=True))
 
 def update_lr(optimizer, old_lr, new_lr, factor=False):
     if factor:
@@ -170,7 +99,7 @@ def main(args):
     setup_seed(seed)
 
     cudnn.benchmark = True
-    
+
 
     image_dir = os.path.join(args.data_dir, "images")
     mask_dir = os.path.join(args.data_dir, "masks")
@@ -192,7 +121,9 @@ def main(args):
 
     print(f"[DEBUG] Total usable pre-disaster samples: {len(train_list)}")
 
-    dataset_train = SP2Build_ImageFolder(train_list, args.data_dir, size=(1024, 1024))
+    if not train_list:
+        raise ValueError('No training image pairs found')
+    dataset_train = SP2Build_ImageFolder(train_list, args.data_dir, size=(args.image_size, args.image_size))
     # print(dataset_train)
     print(f"[DEBUG] Found {len(train_list)} samples from images/")
     if log_path is not None:
@@ -233,7 +164,7 @@ def main(args):
         lr = args.base_lr
 
     optimizer = torch.optim.Adam(params=model.parameters(), lr=lr)
-    train_loss = dice_bce_loss()
+    train_loss = dice_bce_loss(legacy_logits=args.legacy_logits)
 
     print(f"Start training for {args.epochs} epochs")
     start_time = time.time()
@@ -285,36 +216,11 @@ def main(args):
             lr = update_lr(optimizer, lr, 2.0, factor=True)
             save(model_without_ddp, save_path + '/' + args.name + '_' + str(epoch) + '.th')
 
-            #paris_img_dir = '/data1/_backups/lxy_backup/data/SpaceNet2Build/test_paris/img/'
-            #paris_gt_dir = '/data1/_backups/lxy_backup/data/SpaceNet2Build/test_paris/mask/'
-            #tb = evaluate(
-                #img_dir=paris_img_dir,
-                #gt_dir=paris_gt_dir,
-                #viz_dir=args.viz_dir + args.name + '_paris',
-                #model=model_without_ddp,
-                #encoder_global_attn_indexes=encoder_global_attn_indexes,
-                #img_size=672
-            #)
-            #print(tb, file=mylog)
-
-            khart_img_dir = '/mnt/3.8-2/xView2_baseline/train_images_labels_targets/xBD/guatemala-volcano/images/'
-            khart_gt_dir = '/mnt/3.8-2/xView2_baseline/train_images_labels_targets/xBD/guatemala-volcano/masks/'
-            #tb = evaluate(
-                #img_dir=khart_img_dir,
-                #gt_dir=khart_gt_dir,
-                #viz_dir=args.viz_dir + args.name + '_khart',
-                #model=model_without_ddp,
-                #encoder_global_attn_indexes=encoder_global_attn_indexes,
-                #img_size=672
-            #)
-            #print(tb, file=mylog)
-
-
     total_time = time.time() - start_time
     total_time_str = str(datetime.timedelta(seconds=int(total_time)))
     print('Training time {}'.format(total_time_str))
 
-    save(model_without_ddp, save_path + '/' + args.name + '_150.th')
+    save(model_without_ddp, save_path + '/' + args.name + f'_{args.epochs}.th')
     print('Finish!', file=mylog)
     print('Finish!')
     mylog.close()
