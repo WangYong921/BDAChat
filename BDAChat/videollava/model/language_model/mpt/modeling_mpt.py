@@ -41,7 +41,8 @@ class MPTModel(MPTPreTrainedModel):
         self.alibi = config.attn_config['alibi']
         self.alibi_bias_max = config.attn_config['alibi_bias_max']
         if config.init_device == 'mixed':
-            if dist.get_local_rank() == 0:
+            import os
+            if int(os.environ.get("LOCAL_RANK", "0")) == 0:
                 config.init_device = 'cpu'
             else:
                 config.init_device = 'meta'

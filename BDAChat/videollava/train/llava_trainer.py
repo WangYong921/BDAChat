@@ -1,5 +1,6 @@
 import os
 import torch
+from torch import nn
 
 from torch.utils.data import Sampler
 
@@ -213,6 +214,7 @@ class LLaVATrainer(Trainer):
             optimizer_cls, optimizer_kwargs = Trainer.get_optimizer_cls_and_kwargs(self.args)
 
             if self.sharded_ddp == ShardedDDPOption.SIMPLE:
+                from fairscale.optim.oss import OSS
                 self.optimizer = OSS(
                     params=optimizer_grouped_parameters,
                     optim=optimizer_cls,

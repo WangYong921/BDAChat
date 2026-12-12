@@ -2,21 +2,19 @@ import os
 import json
 import argparse
 from pathlib import Path
-from datasets import load_dataset
-
-from videollava.model.builder import load_pretrained_model
-from videollava.mm_utils import get_model_name_from_path
-from videollava.utils import disable_torch_init
-
-from videollava.eval.inference import run_inference
-from videollava.eval.classification import classification_metrics
-from videollava.eval.detection import detection_metrics
+if __package__:
+    from .olbda_metrics import by_task
+else:
+    from olbda_metrics import by_task
 
 DATASET_TO_JSON = {
 	"olbda_qa": "olbda_qa.json",
 }
 def load_model(model_path, model_base, load_8bit=False, load_4bit=False, cache_dir=None, device=None):
 
+    from videollava.model.builder import load_pretrained_model
+    from videollava.utils import disable_torch_init
+    from videollava.mm_utils import get_model_name_from_path
     disable_torch_init()
     model_name = get_model_name_from_path(model_path)
 
@@ -48,7 +46,11 @@ def load_local_dataset(data_root, dataset_name):
         dataset = json.load(f)
 
     data_dir = os.path.dirname(json_path)
+    if not dataset:
+        raise ValueError("Empty manifest")
     for example in dataset:
+        if len(example.get("video", [])) != 2 or not example.get("conversations"):
+            raise ValueError(f"Expected two images and a question for {example.get('id')}")
         if 'video' in example:
             example['video'] = [os.path.join(data_dir, img) for img in example['video']]
             for img_path in example['video']:
@@ -60,13 +62,13 @@ def eval(
         dataset_name,
         model_path,
         model_base,
-        load_8bit=False, 
+        load_8bit=False,
         load_4bit=False,
         cache_dir=None,
         local_data_dir=None,
         out_name=None,
         out_dir=None,
-        prompt_strategy=None, 
+        prompt_strategy=None,
         chronological_prefix=True,
         conv_mode='v1',
         device='cuda',
@@ -79,31 +81,22 @@ def eval(
     for k, v in args.items():
         print(f"\t{k} ({type(v).__name__}): {v}")
 
-    detection_datasets = [
-        "olbda_qa",
-    ]
-
-    if dataset_name in detection_datasets:
-        eval_metrics_fn = detection_metrics
-    else:
+    if dataset_name not in DATASET_TO_JSON:
         raise ValueError(f"Unsupported dataset: {dataset_name}")
-
-    dataset_name2hf_split = {
-        "olbda_qa": "olbda_qa",
-    }
-    hf_split = dataset_name2hf_split[dataset_name]
+    if not local_data_dir:
+        raise ValueError("--local_data_dir is required")
 
     if out_dir is None:
         out_dir = Path("results")
     else:
         out_dir = Path(out_dir)
-    out_dir.mkdir(exist_ok=True)
+    out_dir.mkdir(exist_ok=True, parents=True)
 
     out_subdir = out_dir / dataset_name
     out_subdir.mkdir(exist_ok=True)
 
     if out_name is None:
-        model_name = get_model_name_from_path(model_path)
+        model_name = Path(model_path).name
         out_name = f"{model_name}.json"
 
     if ".json" not in out_name:
@@ -120,11 +113,10 @@ def eval(
     out_path = out_subdir / out_name
 
     if out_path.exists() and not force_rerun:
-        print(f"Output file {out_path} already exists. Computing metrics without running inference.")
-        with open(out_path, "r") as f:
-            outputs = json.load(f)
-
+        raise FileExistsError(f"{out_path} exists. Choose a new --out_name, use --force_rerun, or score with olbda_metrics.py")
     else:
+        dataset = load_local_dataset(local_data_dir, dataset_name)
+        from videollava.eval.inference import run_inference
         tokenizer, model, processor = load_model(
             model_path,
             model_base,
@@ -134,7 +126,6 @@ def eval(
             device=device,
         )
 
-        dataset = load_local_dataset(local_data_dir, dataset_name)
         outputs = run_inference(
             dataset,
             model,
@@ -150,7 +141,7 @@ def eval(
         with open(out_path, "w") as f:
             json.dump(outputs, f, indent=4)
 
-    metrics = eval_metrics_fn(outputs, dataset_name=dataset_name)
+    metrics = by_task(outputs)
     print(f"Metrics for dataset {dataset_name}:")
     for key, value in metrics.items():
         print(f"\t{key}: {value}")
@@ -163,7 +154,7 @@ def str_or_none(value):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--dataset_name", type=str, required=True)
     parser.add_argument("--model_path", type=str, required=True)
     parser.add_argument("--model_base", type=str_or_none, default=None, required=False)
@@ -174,7 +165,7 @@ if __name__ == "__main__":
     parser.add_argument("--out_name", type=str, default=None)
     parser.add_argument("--out_dir", type=str, default=None)
     parser.add_argument("--prompt_strategy", type=str, default="interleave")
-    parser.add_argument("--chronological_prefix", action="store_true") 
+    parser.add_argument("--chronological_prefix", action="store_true")
     parser.add_argument("--device", type=str, default="cuda")
     parser.add_argument("--force_rerun", action="store_true")
     parser.add_argument("--temperature", type=float, default=0.2)
