@@ -2,7 +2,10 @@
 import argparse
 import json
 from pathlib import Path
-from olbda_metrics import evaluate, by_task, DAMAGE, label
+if __package__:
+    from .olbda_metrics import evaluate, by_task, DAMAGE, label
+else:
+    from olbda_metrics import evaluate, by_task, DAMAGE, label
 
 
 def benchmark(folder):
@@ -33,7 +36,10 @@ def benchmark(folder):
         outputs[name] = dict(file=files[0].name, historical=evaluate(damage, historical=True),
                              all_answers=evaluate(parsed))
         if name == "BDAChat":
-            outputs[name]["disaster"] = by_task(rows)["disaster_recognition"]
+            tasks = by_task(rows)
+            if tasks.get("disaster_recognition", {}).get("n") != 6000:
+                raise ValueError("Expected 6000 disaster-recognition answers")
+            outputs[name]["disaster"] = tasks["disaster_recognition"]
     return outputs
 
 

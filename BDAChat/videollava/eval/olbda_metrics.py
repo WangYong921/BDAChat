@@ -57,13 +57,15 @@ def by_task(rows):
     counts = {}
     for row in rows:
         task = row.get("task")
-        if task in ("case", "complex_reasoning") or row.get("ground_truth") is None:
-            counts[task or "unlabeled"] = counts.get(task or "unlabeled", 0) + 1
+        if task in ("case", "complex_reasoning"):
+            counts[task] = counts.get(task, 0) + 1
             continue
         if task in ("question_answering", "damage_classification"):
             task = "damage_classification"
         elif task != "disaster_recognition":
             raise ValueError(f"Unsupported task {task}")
+        if not isinstance(row.get("ground_truth"), str) or not row["ground_truth"].strip():
+            raise ValueError(f"Missing reference for {task} ID {row.get('id')}")
         groups.setdefault(task, []).append(row)
     result = {key: evaluate(items, DISASTER if key == "disaster_recognition" else DAMAGE)
               for key, items in groups.items()}

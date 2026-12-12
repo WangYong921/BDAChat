@@ -14,14 +14,15 @@ From this repository's root in a clean Python environment, run
 
 ```bash
 python -m pip install -r requirements-cpu.txt
+python tests/test_offline.py
 python smoke_test.py
 ```
 
-This tests a synthetic pair with an edge tile, instance crops, query construction, data loading, reordered predictions, rejection of missing or invalid labels, both map renderers and classification metrics. Predictions in this test are simulated.
+The first test suite checks paired tiling and archived scoring rules. The second tests a synthetic pair with an edge tile, instance crops, query construction, data loading, reordered predictions, rejection of missing or invalid labels, both map renderers and classification metrics. Predictions in this test are simulated.
 
 ## Data and weights
 
-[OLBDA](https://pan.baidu.com/s/1e6nw7auDnT81GB-u0ezwWQ?pwd=sbqm)
+[OLBDA](https://pan.baidu.com/s/1e6nw7auDnT81GB-u0ezwWQ?pwd=sbqm) · [Modified SAM](https://pan.baidu.com/s/1Y795X0yZsI2mMzLneFQq5A?pwd=7qk7) · [BDAChat-7B](https://pan.baidu.com/s/1m1lHnq1a6hlqPYPBPuuMFg?pwd=qedm)
 
 The links come from the original release. Check your local files before starting a GPU run. A reachable share page does not guarantee that the archive contains every referenced file. Keep dataset and checkpoint directories outside Git.
 
@@ -34,7 +35,7 @@ The checker counts both references and unique paths. A missing file, bad record 
 
 ## Segmentation and case inference
 
-The examples use Bash and Python 3.10. Create a separate SAM environment with NumPy, OpenCV, Pillow, tqdm, scikit-learn and matching PyTorch and torchvision wheels. Use a matched CUDA build for GPU execution. All commands below run from the project root. Pair images must be pixel-aligned before tiling. The scripts use image space and do not perform geographic registration.
+The examples use Bash and Python 3.10. Install the SAM dependencies in a separate environment with `python -m pip install -r requirements-sam.txt`. Use a matched CUDA build for GPU execution. All commands below run from the project root. Pair images must be pixel-aligned before tiling. The scripts use image space and do not perform geographic registration.
 
 ```bash
 python blocks_generation.py --pre pre.jpg --post post.jpg --size 1024 --out outputs/tiles
@@ -51,6 +52,8 @@ The first command keeps partial edge tiles. Each image pair has the same block n
 `Sgts.py` extracts matched crops from each external pre-event contour. It writes `olbda_qa.json` and `instances.json` with stable, block-specific IDs. Unlabeled case queries carry only the user turn. No synthetic reference category is assigned. The crop expansion is per side. Inspect and change it for a new experiment.
 
 ### SAM training
+
+The default loss combines binary cross-entropy on sigmoid probabilities with Dice loss. The archived `--legacy_logits` option applies BCEWithLogitsLoss to the same outputs. The loss used for the published checkpoints is unconfirmed. One legacy road Adapter checkpoint is incompatible with the decoder.
 
 Supply the original SAM ViT-B checkpoint and the proper training split. Building data use matching `images/*_pre_disaster.png` and `masks/*_pre_disaster.png` files. Road data use paired `*_sat.jpg` and `*_mask.png` or matching JPG and PNG stems in one directory.
 
@@ -90,7 +93,7 @@ Maps require one recognized prediction per saved ID. Review unknown outputs inst
 
 ## Recheck archived results
 
-For a labeled split use the inference command with the actual test directory. Each row has an ID, task, a two-image `video` list, a user question containing `<video>`, and a reference answer in the second conversation turn. Tasks `question_answering` and `damage_classification` use the four damage labels. The six disaster classes are scored separately. Case queries and free-form reasoning are unscored.
+For a labeled split use the inference command with the actual test directory. Each row has an ID, task, a two-image `video` list, a user question containing `<video>`, and a reference answer in the second conversation turn. Tasks `question_answering` and `damage_classification` use the four damage labels. A missing or empty reference for a labeled task raises an error. The six disaster classes are scored separately. Case queries and free-form reasoning are unscored.
 
 ```bash
 python BDAChat/videollava/eval/olbda_metrics.py predictions.json

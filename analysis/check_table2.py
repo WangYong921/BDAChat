@@ -1,6 +1,7 @@
 """Recalculate Table 2 from the author's original CSV layout."""
 import csv
 import json
+import math
 import statistics
 import sys
 from pathlib import Path
@@ -16,6 +17,10 @@ for group, file, start in [
     with (folder / file).open(encoding="utf-8-sig", newline="") as src:
         lines = list(csv.reader(src))[1:]
     values = [[float(x) for x in row[start:start+4]] for row in lines if row[start]]
+    if len(values) < 2 or any(len(row) != 4 or
+                              not all(math.isfinite(x) and 0 <= x <= 1 for x in row)
+                              for row in values):
+        raise ValueError(f"Bad metric rows in {file} for {group}")
     mean = [statistics.mean(col) for col in zip(*values[:-1])]
     if any(abs(a-b)>1e-6 for a,b in zip(mean,values[-1])):
         raise ValueError(f"Last row is not a summary in {file}, check the columns.")
